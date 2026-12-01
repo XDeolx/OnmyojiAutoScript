@@ -338,8 +338,12 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
             if success:
                 is_first = True
                 if not create_bond_team() and not no_plate:
-                    phase_completed = not self._cooperation_should_stop()
-                    break
+                    if self._cooperation_should_stop():
+                        break
+                    # Capture success may return to search or exhaust the current batch.
+                    # Let switch_ball select/summon again; this is not a role handoff.
+                    logger.info('契灵本批结契结束，返回探查检查下一只，不交接身份')
+                    return True
             
             if no_plate:
                 #  TODO 不知为何无法识别，但会自动切换页面，不用也行
@@ -513,6 +517,13 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         capture_setting_checked = False
         while 1:
             if self._cooperation_should_stop():
+                break
+            # Check the effective per-role limit before selecting or spending stones.
+            if self.current_count >= self.limit_count:
+                logger.info('契灵当前身份次数已完成，停止选择下一只')
+                break
+            if datetime.now() - self.start_time >= self.limit_time:
+                logger.info('契灵运行时间已到，停止选择下一只')
                 break
             if not self.in_search_ui(screenshot=True):
                 self.goto_bondling_search()
