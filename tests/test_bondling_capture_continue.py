@@ -27,6 +27,7 @@ class CaptureContinueTest(unittest.TestCase):
                 if key.startswith('I_'): return key
                 raise AttributeError(key)
             def screenshot(self): pass
+            def _handle_low_plate_warning(self): return False
             def _cooperation_should_stop(self): return False
             def appear(self, rule, **kw): return rule == 'I_BALL_AREA'
             def appear_then_click(self, *a, **kw): return False

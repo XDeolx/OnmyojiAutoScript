@@ -10,6 +10,8 @@ import cv2
 from cached_property import cached_property
 from datetime import datetime
 from datetime import timedelta, time
+from module.atom.ocr import RuleOcr
+from module.atom.click import RuleClick
 from module.base.timer import Timer
 from module.exception import TaskEnd, GameStuckError, GamePageUnknownError, ScriptError
 from module.logger import logger
@@ -187,6 +189,32 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         return False
 
 
+    def _handle_low_plate_warning(self):
+        # Scope both the warning and actions to this exact dialog, not exhaustion/shop UI.
+        rule = RuleOcr(roi=(420, 244, 445, 101), area=(420, 244, 445, 101),
+                       mode="Full", method="Default", keyword="", name="bondling_plate_warning")
+        text = ''.join(item.ocr_text for item in rule.detect_and_ocr(self.device.image)).replace(' ', '')
+        if not all(word in text for word in ('百物式盘', '较少', '继续挑')):
+            return False
+        checkbox = RuleClick(roi_front=(556, 356, 10, 10), roi_back=(556, 356, 10, 10), name='bondling_plate_no_tip')
+        proceed = RuleClick(roi_front=(711, 423, 90, 30), roi_back=(711, 423, 90, 30), name='bondling_plate_continue')
+        def unchecked():
+            # The unchecked circle has a solid dark centre; a selected tick breaks it.
+            patch = self.device.image[353:369, 553:569, :3]
+            return bool((patch.max(axis=2) < 120).mean() > 0.90)
+        if unchecked():
+            self.click(checkbox)
+            timer = Timer(3).start()
+            while not timer.reached():
+                self.screenshot()
+                if not unchecked():
+                    break
+            else:
+                raise GameStuckError('契灵今日不再提示勾选未确认')
+        self.click(proceed, interval=3)
+        logger.info('契灵式盘较少提示：已确认今日不再提示，继续挑战')
+        return True
+
     def _create_private_bond_team(self):
         if not self.ensure_private():
             raise ScriptError('契灵建房失败：未能确认不公开，取消创建房间')
@@ -301,6 +329,8 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
                         return False
                     if self.appear(self.I_GI_IN_ROOM):
                         return True
+                    if self._handle_low_plate_warning():
+                        continue
                     if self.appear_then_click(self.I_C_PLATE_LESS, interval=1):
                         logger.info('棋盘不足,准备退出')
                         no_plate = True
