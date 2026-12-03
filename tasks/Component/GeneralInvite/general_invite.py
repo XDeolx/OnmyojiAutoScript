@@ -2,6 +2,7 @@
 # @author runhey
 # github https://github.com/runhey
 from time import sleep
+import copy
 import numpy as np
 
 from enum import Enum
@@ -350,9 +351,7 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         if not target_names:
             return None
 
-        boxed_results = rule.detect_and_ocr(self.device.image)
-        if not boxed_results:
-            return None
+        boxed_results = rule.detect_and_ocr(self.device.image) or []
 
         for result in boxed_results:
             ocr_text = self._normalize_friend_name_text(result.ocr_text)
@@ -369,8 +368,19 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
                 int(rec_w),
                 int(rec_h)
             )
-            logger.info(f'Exact match friend "{name}" in {rule.name} at {area}')
+            logger.info(f'Exact match friend alias in {rule.name} at {area}')
             return area
+        # A whole-column detector may miss a name beside the recent-team badge.
+        # Retry only the name lines, excluding guild text and adjacent cards.
+        if rule.name.lower() in ('friend_name_1', 'friend_name_2'):
+            x, _, width, _ = rule.roi
+            for y in (195, 291, 387, 483):
+                row_rule = copy.copy(rule)
+                row_rule.roi = (x + 4, y, width - 4, 33)
+                row_rule.name = rule.name + '_row'
+                area = self._find_exact_friend_area(row_rule, name)
+                if area is not None:
+                    return area
         return None
 
     @staticmethod
