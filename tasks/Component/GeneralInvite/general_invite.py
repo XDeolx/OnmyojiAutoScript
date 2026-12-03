@@ -479,10 +479,14 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
                     return False
                 if self.room_type == RoomType.BONDLING_FAIRYLAND:
                     # This room's add template can match the translucent card below
-                    # the plus. Use the actual plus centre, not that shifted match ROI.
+                    # the plus. Randomize within the circular button, not that shifted match ROI.
                     clicked = False
                     if self.appear(self.I_ADD_1):
-                        self.device.click(x=645, y=255, control_name='bondling_invite_plus')
+                        angle = np.random.uniform(0, 2 * np.pi)
+                        radius = 40 * np.sqrt(np.random.uniform(0, 1))
+                        click_x = 645 + int(radius * np.cos(angle))
+                        click_y = 255 + int(radius * np.sin(angle))
+                        self.device.click(x=click_x, y=click_y, control_name='bondling_invite_plus')
                         clicked = True
                 else:
                     clicked = self.appear_then_click(self.I_ADD_1) or \
