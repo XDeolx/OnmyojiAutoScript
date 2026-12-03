@@ -460,23 +460,38 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         if not open_invite:
             return True
         logger.info('Click add to invite friend')
-        no_click_timeout = Timer(5).start()
-        click_timer = Timer(1)
+        total_timeout = Timer(12).start()
+        click_timer = Timer(2)
+        attempts = 0
         while True:
             self.screenshot()
-            if no_click_timeout.started() and no_click_timeout.reached():
-                logger.warning('Cannot invite friend, maybe already existing')
-                return False
             if self.appear(self.I_LOAD_FRIEND) or self.appear(self.I_INVITE_ENSURE):
                 return True
+            stop = getattr(self, '_cooperation_should_stop', None)
+            if callable(stop) and stop():
+                return False
+            if total_timeout.reached():
+                logger.warning('Invitation panel did not open within 12 seconds')
+                return False
             if not click_timer.started() or click_timer.reached():
-                clicked = self.appear_then_click(self.I_ADD_1) or \
-                    self.appear_then_click(self.I_ADD_2) or \
-                    self.appear_then_click(self.I_ADD_5_4) or \
-                    self.appear_then_click(self.I_ADD_SEA)
+                if attempts >= 3:
+                    logger.warning('Invitation panel did not open after 3 attempts')
+                    return False
+                if self.room_type == RoomType.BONDLING_FAIRYLAND:
+                    # This room's add template can match the translucent card below
+                    # the plus. Use the actual plus centre, not that shifted match ROI.
+                    clicked = False
+                    if self.appear(self.I_ADD_1):
+                        self.device.click(x=645, y=255, control_name='bondling_invite_plus')
+                        clicked = True
+                else:
+                    clicked = self.appear_then_click(self.I_ADD_1) or \
+                        self.appear_then_click(self.I_ADD_2) or \
+                        self.appear_then_click(self.I_ADD_5_4) or \
+                        self.appear_then_click(self.I_ADD_SEA)
                 click_timer.reset()
                 if clicked:
-                    no_click_timeout.reset()
+                    attempts += 1
 
     @staticmethod
     def _normalize_friend_class_name(friend_class: str) -> str:
