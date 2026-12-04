@@ -99,9 +99,28 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
         timeout_timer = Timer(5).start()
         while not timeout_timer.reached():
             self.screenshot()
+            if self.appear(self.I_UI_BACK_RED) and self._is_mystery_detail():
+                return True
             if self.appear(self.I_TRACE_DISABLE) or self.appear(self.I_WQ_TRACE_ONE_REALWORLD):
                 return True
             self.click(self.O_WQ_TEXT_ALL, interval=1.2)
+        return False
+
+    def _is_mystery_detail(self):
+        return '神秘妖怪' in ''.join(self.O_WQ_MONSTER_TYPE.detect_text(self.device.image).split())
+
+    @staticmethod
+    def _progress_has_question_icon(progress_box, results):
+        px = (progress_box[0, 0] + progress_box[1, 0]) / 2
+        py = min(progress_box[0, 1], progress_box[1, 1])
+        for result in results:
+            if result.ocr_text.strip() not in ('?', '？'):
+                continue
+            box = result.box
+            qx = (box[0, 0] + box[1, 0]) / 2
+            bottom = max(box[2, 1], box[3, 1])
+            if abs(px - qx) <= 40 and -5 <= py - bottom <= 40:
+                return True
         return False
 
     def next_run(self):
@@ -699,6 +718,9 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
             if reg_other.match(res.ocr_text) is not None:
                 continue
             if match := reg_progress.match(res.ocr_text):
+                if self._progress_has_question_icon(res.box, res_list):
+                    logger.info("Skip question-mark wanted quest; continue scanning other bounties")
+                    continue
                 spliter_index = match.start(2)
                 xywh = calc_xywh(res.box)
                 cu, re, total = int(res.ocr_text[:spliter_index]), 1, int(res.ocr_text[spliter_index + 1:])
