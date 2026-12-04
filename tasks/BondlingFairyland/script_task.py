@@ -87,6 +87,8 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         if getattr(self, "_abandon_context", None) is not context:
             self._abandon_context = context
             self._abandon_started = None
+        if self._wait_teammate_result(context):
+            return BattleAction.CONTINUE
         context.reward_no_battle_ts = None
         context.outcome_ready = True
         bondling_mode = self.config.bondling_fairyland.bondling_config.bondling_mode
@@ -104,6 +106,24 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
             self.click(random_click(), interval=1.2)
         return BattleAction.CONTINUE
 
+    def _wait_teammate_result(self, context):
+        # Expected defeat can leave a member spectating the teammate, not ready to exit.
+        rule = RuleOcr(roi=(980, 650, 300, 70), area=(980, 650, 300, 70),
+                       mode='Full', method='Default', keyword='', name='bondling_spectating')
+        text = ''.join(item.ocr_text for item in (rule.detect_and_ocr(self.device.image) or []))
+        if '观战' not in text or '队友' not in text:
+            self._spectating_since = None
+            return False
+        if getattr(self, '_spectating_context', None) is not context:
+            self._spectating_context = context
+            self._spectating_since = None
+        if getattr(self, '_spectating_since', None) is None:
+            self._spectating_since = monotonic()
+            logger.info('契灵正在观战队友，等待队友结算，不点击安全区')
+        elif monotonic() - self._spectating_since > 180:
+            raise GameStuckError('契灵等待队友结算超过180秒')
+        return True
+
     def _handle_reward(self, context: BattleContext, config: GeneralBattleConfig) -> BattleAction:
         is_win = context.is_win
         # 抓捕成功才算成功, 奖励不算成功
@@ -116,8 +136,76 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         self.screenshot()
         self._room_locked = self.is_in_room(False) and bool(self.appear(self.I_LOCK))
         logger.info(f'Bondling room locked: {self._room_locked}')
-        return super().click_fire()
+        return self._bondling_room_action('fire')
 
+
+    def goto_page(self, destination, confirm_wait=0, skip_first_screenshot=True, timeout=30):
+        try:
+            return super().goto_page(destination, confirm_wait, skip_first_screenshot, timeout)
+        except GamePageUnknownError:
+            if destination is not page_main:
+                raise
+            logger.warning('契灵返回庭院识别失败，使用ADB新截图重试一次')
+            self._use_bondling_adb_screenshots()
+            return super().goto_page(destination, confirm_wait, False, timeout)
+
+    def exit_room(self):
+        return self._bondling_room_action('exit')
+
+    def _bondling_room_action(self, action):
+        timeout = Timer(25).start()
+        interval = Timer(3)
+        attempts = 0
+        absent = 0
+        while not timeout.reached():
+            self.screenshot()
+            if action == 'exit' and self.appear(self.I_GI_SURE):
+                if not interval.started() or interval.reached():
+                    if attempts >= 4:
+                        break
+                    self.click(self.I_GI_SURE)
+                    attempts += 1
+                    interval.reset()
+                continue
+            if not self.is_in_room(False):
+                absent += 1
+                if absent >= 2:
+                    return True
+                continue
+            absent = 0
+            if interval.started() and not interval.reached():
+                continue
+            if attempts >= 4:
+                break
+            if attempts == 3:
+                self._use_bondling_adb_screenshots()
+                self.screenshot()
+                if not self.is_in_room(False):
+                    continue
+            if action == 'fire':
+                if self._cooperation_should_stop():
+                    raise TaskEnd
+                if not self.appear(self.I_FIRE, threshold=0.7):
+                    continue
+                roi = (1185, 608, 40, 27)
+            else:
+                if not self.appear(self.I_BACK_YELLOW):
+                    continue
+                roi = (32, 30, 22, 18)
+            button = RuleClick(roi_front=roi, roi_back=roi, name='bondling_room_' + action)
+            if attempts == 3:
+                key = self.device.config.script.device.control_method
+                old = self.device.click_methods[key]
+                try:
+                    self.device.click_methods[key] = self.device.click_adb
+                    self.click(button)
+                finally:
+                    self.device.click_methods[key] = old
+            else:
+                self.click(button)
+            attempts += 1
+            interval.reset()
+        raise GameStuckError('契灵房间操作未响应，停止重复点击: ' + action)
 
     def _prepare_click_ready(self, context: BattleContext, config: GeneralBattleConfig) -> bool:
         # 已锁定则跳过准备按钮点击(避免误匹配点到右侧式神), 等系统自动开战
@@ -195,12 +283,15 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         return False
 
 
-    def _recover_abandon_with_adb(self):
+    def _use_bondling_adb_screenshots(self):
         # Use fresh frames for the rest of this task; restore the device mapping on exit.
         key = self.device.config.script.device.screenshot_method
         if not hasattr(self, '_abandon_screenshot_restore'):
             self._abandon_screenshot_restore = (key, self.device.screenshot_methods[key])
             self.device.screenshot_methods[key] = self.device.screenshot_adb
+
+    def _recover_abandon_with_adb(self):
+        self._use_bondling_adb_screenshots()
         self.screenshot()
         if not self.appear(self.I_BATTLE_FAIL_ABANDON):
             self._abandon_started = None

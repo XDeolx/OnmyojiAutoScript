@@ -96,6 +96,7 @@ class StabilityTest(unittest.TestCase):
             calls.append(rule)
         fake = SimpleNamespace(device=device, screenshot=screenshot, click=click,
                                appear=lambda _: visible, I_BATTLE_FAIL_ABANDON='abandon')
+        fake._use_bondling_adb_screenshots = lambda: load('_use_bondling_adb_screenshots')(fake)
         return fake, calls, old_screen, old_click
 
     def test_fresh_adb_reward_frame_never_clicks_abandon(self):
