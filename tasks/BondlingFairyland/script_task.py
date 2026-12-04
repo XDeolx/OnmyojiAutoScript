@@ -141,10 +141,16 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         if started is None:
             self._abandon_started = now
             self._abandon_clicks = 0
+            self._abandon_adb_attempted = False
             self._abandon_last_click = -100.0
         elif now - started > 30:
             raise GameStuckError('契灵放弃结契持续未响应，重新恢复页面')
-        if now - self._abandon_last_click < 3 or self._abandon_clicks >= 3:
+        if now - self._abandon_last_click < 3:
+            return True
+        if self._abandon_clicks >= 3:
+            if not self._abandon_adb_attempted:
+                self._abandon_adb_attempted = True
+                self._recover_abandon_with_adb()
             return True
         self._abandon_last_click = now
         self._abandon_clicks += 1
@@ -188,6 +194,38 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         )
         return False
 
+
+    def _recover_abandon_with_adb(self):
+        # Use fresh frames for the rest of this task; restore the device mapping on exit.
+        key = self.device.config.script.device.screenshot_method
+        if not hasattr(self, '_abandon_screenshot_restore'):
+            self._abandon_screenshot_restore = (key, self.device.screenshot_methods[key])
+            self.device.screenshot_methods[key] = self.device.screenshot_adb
+        self.screenshot()
+        if not self.appear(self.I_BATTLE_FAIL_ABANDON):
+            self._abandon_started = None
+            logger.info('ADB fresh frame no longer shows abandon; continue settlement')
+            return
+        button = RuleClick(roi_front=(450, 612, 85, 25), roi_back=(450, 612, 85, 25),
+                           name='bondling_abandon_adb_recovery')
+        key = self.device.config.script.device.control_method
+        previous = self.device.click_methods[key]
+        try:
+            self.device.click_methods[key] = self.device.click_adb
+            self.click(button)
+        finally:
+            self.device.click_methods[key] = previous
+        logger.info('Abandon did not respond; issued one bounded ADB recovery click')
+        self.screenshot()
+        if not self.appear(self.I_BATTLE_FAIL_ABANDON):
+            self._abandon_started = None
+
+    def _restore_abandon_screenshot(self):
+        saved = getattr(self, '_abandon_screenshot_restore', None)
+        if saved is not None:
+            key, method = saved
+            self.device.screenshot_methods[key] = method
+            del self._abandon_screenshot_restore
 
     def _handle_low_plate_warning(self):
         # Scope both the warning and actions to this exact dialog, not exhaustion/shop UI.
@@ -245,6 +283,7 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         try:
             return self._run_handoff_task()
         finally:
+            self._restore_abandon_screenshot()
             finish_run(self)
 
     def _cooperation_should_stop(self):

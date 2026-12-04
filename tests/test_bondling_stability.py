@@ -71,6 +71,7 @@ class StabilityTest(unittest.TestCase):
         clicks = []
         fake = SimpleNamespace(I_CAP_SUCCESS='success', I_BATTLE_SUCCESS='win',
             I_BATTLE_FAIL_ABANDON='abandon', appear=lambda r: r == 'abandon',
+            _recover_abandon_with_adb=lambda: None,
             appear_then_click=lambda *a, **k: clicks.append(1) or True,
             screenshot=lambda: None)
         fn = load('_handle_battle_fail_abandon', {'Timer': Timer, 'monotonic': lambda: clock[0]})
@@ -80,6 +81,38 @@ class StabilityTest(unittest.TestCase):
         self.assertEqual(len(clicks), 3)
         clock[0] = 31.0
         with self.assertRaises(RuntimeError): fn(fake)
+
+    def recovery_fake(self, visible):
+        old_screen, adb_screen, old_click, adb_click = object(), object(), object(), object()
+        device = SimpleNamespace(config=SimpleNamespace(script=SimpleNamespace(device=SimpleNamespace(
+            screenshot_method='fast', control_method='touch'))),
+            screenshot_methods={'fast': old_screen}, screenshot_adb=adb_screen,
+            click_methods={'touch': old_click}, click_adb=adb_click)
+        calls = []
+        def screenshot():
+            self.assertIs(device.screenshot_methods['fast'], adb_screen)
+        def click(rule):
+            self.assertIs(device.click_methods['touch'], adb_click)
+            calls.append(rule)
+        fake = SimpleNamespace(device=device, screenshot=screenshot, click=click,
+                               appear=lambda _: visible, I_BATTLE_FAIL_ABANDON='abandon')
+        return fake, calls, old_screen, old_click
+
+    def test_fresh_adb_reward_frame_never_clicks_abandon(self):
+        fake, calls, old_screen, old_click = self.recovery_fake(False)
+        load('_recover_abandon_with_adb', {'RuleClick': lambda **kw: kw})(fake)
+        self.assertFalse(calls)
+        self.assertIsNone(fake._abandon_started)
+        load('_restore_abandon_screenshot')(fake)
+        self.assertIs(fake.device.screenshot_methods['fast'], old_screen)
+
+    def test_visible_abandon_uses_one_adb_click_and_restores_control(self):
+        fake, calls, old_screen, old_click = self.recovery_fake(True)
+        load('_recover_abandon_with_adb', {'RuleClick': lambda **kw: kw})(fake)
+        self.assertEqual(len(calls), 1)
+        self.assertIs(fake.device.click_methods['touch'], old_click)
+        load('_restore_abandon_screenshot')(fake)
+        self.assertIs(fake.device.screenshot_methods['fast'], old_screen)
 
     def test_locked_room_does_not_click_prepare(self):
         fake = SimpleNamespace(_room_locked=True)
