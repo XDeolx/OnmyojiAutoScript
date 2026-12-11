@@ -539,13 +539,13 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
                 name = self.get_invite_vip_name(item['type'])
             else:
                 name = name_all
-            logger.warning("find cooperationType %s ,start invite %s", item['type'], name)
+            logger.warning("Start cooperation invitation, type %s", item['type'])
             while index < 5:
                 if self.cooperation_invite(item['inviteBtn'], name):
                     item['inviteResult'] = True
                     index = 5
                     continue
-                logger.info("%s not found,Wait 20s,%d invitations left", name, 5 - index - 1)
+                logger.info("Friend not found, %d invitations left", 5 - index - 1)
                 index += 1
                 sleep(20) if index < 5 else sleep(0)
                 # NOTE 等待过程如果出现协作邀请 将会卡住 为了防止卡住
@@ -559,27 +559,40 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
         return ret
 
     def _select_cooperation_friend(self, name):
-        # Explicit alternatives only: never match fragments across different friends.
-        aliases = {s.strip() for s in re.split(r'[;；\n]+', name) if s.strip()}
+        aliases = {''.join(part.split()) for part in re.split(r'[;；\n]+', name or '') if part.strip()}
+        if not aliases:
+            return False
+        matches = {}
         for column, roi in ((self.O_WQ_INVITE_COLUMN_1, (225, 185, 205, 340)),
                             (self.O_WQ_INVITE_COLUMN_2, (520, 185, 200, 340))):
             original_roi = column.roi
             try:
                 column.roi = roi
-                results = column.detect_and_ocr(self.device.image)
+                results = column.detect_and_ocr(self.device.image, logDisplay=False)
             finally:
                 column.roi = original_roi
             for result in results:
-                if result.ocr_text.strip() not in aliases:
+                if ''.join(result.ocr_text.split()) not in aliases:
                     continue
-                box = result.box
-                column.area = (int(box[0, 0]) + roi[0], int(box[0, 1]) + roi[1],
-                               int(box[1, 0] - box[0, 0]), int(box[2, 1] - box[0, 1]))
-                self.click(column)
-                self.wait_until_appear(self.I_WQ_INVITE_SELECTED, wait_time=2)
-                self.screenshot()
-                return bool(self.appear(self.I_WQ_INVITE_SELECTED))
-        return False
+                # Each card has a name above a server label, with a 96px row pitch.
+                y = float(result.box[:, 1].mean())
+                row = int(y // 96)
+                if 0 <= row < 4 and 3 <= y - row * 96 <= 42:
+                    matches[roi[0], row] = column, (roi[0] + 18, 202 + 96 * row, 110, 19)
+        if len(matches) != 1:
+            if matches:
+                logger.warning('Multiple matching friend cards, skipping this tab')
+            return False
+        column, area = next(iter(matches.values()))
+        original_area = column.area
+        try:
+            column.area = area
+            self.click(column)
+        finally:
+            column.area = original_area
+        self.wait_until_appear(self.I_WQ_INVITE_SELECTED, wait_time=2)
+        self.screenshot()
+        return bool(self.appear(self.I_WQ_INVITE_SELECTED))
 
     def cooperation_invite(self, btn: RuleImage, name: str):
         self.ui_click(btn, stop=self.I_WQ_INVITE_ENSURE, interval=2.5)
