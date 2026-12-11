@@ -7,8 +7,9 @@ import random
 from datetime import time, datetime, timedelta
 
 from module.logger import logger
-from module.exception import TaskEnd, GameStuckError
+from module.exception import TaskEnd, GameStuckError, GamePageUnknownError
 from module.atom.image import RuleImage
+from module.atom.click import RuleClick
 from module.base.timer import Timer
 
 from tasks.Component.GeneralBattle.general_battle import GeneralBattle
@@ -60,7 +61,14 @@ class ScriptTask(GameUi, GeneralBattle, SwitchSoul, DuelAssets, SwitchOnmyoji):
 
     def prepare_duel(self):
         """斗技准备工作(切换御魂or阴阳师...), 最后回到斗技主界面"""
-        self.goto_page(page_main)
+        self.recover_active_duel()
+        try:
+            self.goto_page(page_main)
+        except GamePageUnknownError:
+            # A pending match can enter selection while navigation is running.
+            if not self.recover_active_duel():
+                raise
+            self.goto_page(page_main)
         self.switch_soul()
         if self.conf.duel_config.switch_enabled:
             self.goto_page(page_onmyodo)
@@ -117,6 +125,7 @@ class ScriptTask(GameUi, GeneralBattle, SwitchSoul, DuelAssets, SwitchOnmyoji):
         while not self.is_in_battle_prepare():
             self.screenshot()
             self.dismiss_event_gift()
+            self.dismiss_passive_warning()
             # 战斗按钮
             if self.appear_then_click(self.I_D_BATTLE, interval=1.2):
                 continue
@@ -124,6 +133,35 @@ class ScriptTask(GameUi, GeneralBattle, SwitchSoul, DuelAssets, SwitchOnmyoji):
                 continue
             # 战斗带保护的按钮
             self.appear_then_click(self.I_D_BATTLE_PROTECT, interval=1.2)
+
+    I_PASSIVE_WARNING = RuleImage(
+        roi_front=(438,284,405,60), roi_back=(428,274,425,80), threshold=0.9,
+        method="Template matching", file="./tasks/Duel/duel/passive_warning.png")
+    C_PASSIVE_IGNORE = RuleClick(roi_front=(472,425,106,30),
+                                 roi_back=(472,425,106,30), name="duel_passive_ignore")
+    I_SELECTION_AUTO = RuleImage(
+        roi_front=(22,119,53,55), roi_back=(12,109,73,75), threshold=0.85,
+        method="Template matching", file="./tasks/Duel/duel/selection_auto.png")
+
+    def dismiss_passive_warning(self):
+        """Dismiss the equipment reminder without changing the configured loadout."""
+        for attempt in range(4):
+            if not self.appear(self.I_PASSIVE_WARNING):
+                return
+            if attempt == 3:
+                raise GameStuckError('Duel passive reminder could not be dismissed')
+            self.click(self.C_PASSIVE_IGNORE)
+            sleep(1.2)
+            self.screenshot()
+
+    def recover_active_duel(self):
+        self.screenshot()
+        if not (self.is_in_battle_prepare() or self.is_in_real_battle() or self.is_battle_end()):
+            return False
+        logger.info('Duel: finish existing match before preparing a new task')
+        self.battle_prepare()
+        self.wait_battle()
+        return True
 
     I_EVENT_GIFT_TITLE = RuleImage(roi_front=(804,218,176,42), roi_back=(804,218,176,42), threshold=0.85,
                                  method="Template matching", file="./tasks/Duel/duel/event_gift_title.png")
@@ -212,6 +250,9 @@ class ScriptTask(GameUi, GeneralBattle, SwitchSoul, DuelAssets, SwitchOnmyoji):
             if not ret_timer.started() and battle_timeout_cnt >= max_timeout_cnt:
                 logger.warning('Duel battle timeout[>15 minutes], exit')
                 self.duel_exit_battle()
+                continue
+            if self.is_in_battle_prepare():
+                self.battle_prepare()
                 continue
             if ret is None and not battle_operated:  # 进行战斗前的操作
                 self.ui_click(self.O_BATTLE_HAND, self.O_BATTLE_AUTO, interval=0.8)
@@ -320,7 +361,7 @@ class ScriptTask(GameUi, GeneralBattle, SwitchSoul, DuelAssets, SwitchOnmyoji):
     def is_in_battle_prepare(self, skip_screenshot=True) -> bool:
         """是否在战斗准备界面"""
         self.maybe_screenshot(skip_screenshot)
-        return self.appear(self.I_D_PREPARE) or \
+        return self.appear(self.I_SELECTION_AUTO) or self.appear(self.I_D_PREPARE) or \
             self.appear(self.I_D_AUTO_ENTRY) or \
             self.appear(self.I_BAN) or \
             self.appear(self.I_D_WORD_BATTLE) or \
