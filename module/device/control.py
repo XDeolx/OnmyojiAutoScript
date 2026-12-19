@@ -72,12 +72,17 @@ class Control(Minitouch, Adb, Scrcpy, Window):
             self.config.script.device.control_method,
             self.click_adb
         )
-        if control_check and control_name in {
-            'SAFE_RANDOM_CLICK', 'GB_PREPARE_HIGHLIGHT', 'BATTLE_HAND',
+        safe_areas = {
+            'SAFE_RANDOM_CLICK', 'random_bottom', 'random_left', 'random_right',
+            'random_top_left', 'random_top_right', 'random_top_above', 'random_top_below',
+        }
+        if control_check and (control_name in safe_areas or control_name in {
+            'GB_PREPARE_HIGHLIGHT', 'BATTLE_HAND',
             'UTILIZE_UTILIZE_ZONES_GROUP', 'UTILIZE_UTILIZE_FRIEND_GROUP',
-        }:
+        }):
             recent = list(getattr(self, 'click_record', ()))[-4:]
-            if recent == [control_name] * 4:
+            # Reward dismissal rotates through several equivalent safe areas.
+            if len(recent) == 4 and (set(recent) <= safe_areas or recent == [control_name] * 4):
                 self._retry_frame_count = 3
                 if getattr(self, '_retry_frame_ready', False):
                     method = self.click_adb

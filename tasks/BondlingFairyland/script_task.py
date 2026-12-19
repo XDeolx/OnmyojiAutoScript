@@ -126,6 +126,9 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
         return True
 
     def _handle_reward(self, context: BattleContext, config: GeneralBattleConfig) -> BattleAction:
+        if self._wait_teammate_result(context):
+            self.device.stuck_record_add('BATTLE_STATUS_S')
+            return BattleAction.CONTINUE
         is_win = context.is_win
         # 抓捕成功才算成功, 奖励不算成功
         ret = super()._handle_reward(context, config)
