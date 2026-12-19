@@ -23,3 +23,8 @@ class QuestionSkipTest(unittest.TestCase):
         self.assertEqual(self.find([self.row('?',144,47),self.row('0/10',322)])[2],10)
     def test_only_mystery_has_no_eligible_target(self):
         self.assertEqual(self.find([self.row('?',144,47),self.row('0/6',194)])[1],-1)
+
+    def test_invalid_cooperation_progress_does_not_hide_next_target(self):
+        self.assertEqual(self.find([self.row('127121',194),self.row('0/10',322)])[:3],(0,1,10))
+    def test_slash_misread_still_allows_valid_progress(self):
+        self.assertEqual(self.find([self.row('2712',194)])[:3],(2,1,12))

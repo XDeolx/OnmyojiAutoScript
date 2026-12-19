@@ -2,6 +2,7 @@
 # @author runhey
 # github https://github.com/runhey
 import re
+import cv2
 from datetime import timedelta, time, datetime
 from time import sleep
 
@@ -37,6 +38,7 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
         con = self.config.model.wanted_quests
         self.unwanted_boss_name_list = []
         self.wq_executed_set = set()
+        self._completed_coop_icons = []
         unwanted_boss_names = con.wanted_quests_config.unwanted_boss_names
         if unwanted_boss_names is not None and unwanted_boss_names != '':
             import re
@@ -87,6 +89,7 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
                 sleep(1)
                 continue
             error_count = 0
+            self._pending_coop_icon = self._wanted_icon(self.device.image, self.O_WQ_TEXT_ALL.area)
             if not self.open_wq_info():
                 continue
             self.execute_mission(total - cu)
@@ -265,6 +268,18 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
         ignored_target = next((name.strip() for name in self.unwanted_boss_name_list
                                if name.strip() and name.strip() in target_text), None)
         self._wanted_target_text = target_text
+        if '自己击败' in target_text:
+            progress = RuleOcr(roi=(842, 198, 112, 38), area=(842, 198, 112, 38),
+                               mode='DigitCounter', method='Default', keyword='', name='wanted_self_progress')
+            done, _, total = progress.ocr(self.device.image)
+            if 0 < total <= 14 and done == total:
+                icon = getattr(self, '_pending_coop_icon', None)
+                if icon is not None:
+                    self._completed_coop_icons.append(icon)
+                logger.info('Personal cooperation target complete, close and keep tracking')
+                self.ui_click_until_disappear(self.I_UI_BACK_RED, interval=1.5)
+                self.goto_page(page_exploration)
+                return False
         if '神秘妖怪' in target_text:
             logger.info(f'Locked mystery target, close details: {target_text}')
             self.ui_click_until_disappear(self.I_UI_BACK_RED)
@@ -708,6 +723,14 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
         ismatch = regex.match(res)
         return ismatch is not None
 
+    @staticmethod
+    def _wanted_icon(img, area):
+        x, y, w, _ = map(int, area)
+        center = x + w // 2
+        if y < 55 or center < 21:
+            return None
+        return img[y-55:y-9, center-21:center+21].copy()
+
     def find_wq(self, img) -> tuple[int, int, int, List[int]]:
         """
         在探索页面从悬赏列表中找到可以执行的任务, 自动过滤已完成的任务(根据下方数字判断, 例12/12)
@@ -750,15 +773,18 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
                 xywh = calc_xywh(res.box)
                 cu, re, total = int(res.ocr_text[:spliter_index]), 1, int(res.ocr_text[spliter_index + 1:])
                 # 识别结果规范性检查
-                if total > 14:
-                    logger.warning("Total number of wanted quests is greater than 14")
-                    total = total % 10
-                if cu > total:
-                    logger.warning('Current number of wanted quests is greater than total number')
-                    cu = cu % 10
+                if not 0 < total <= 14 or cu > total:
+                    logger.warning('Skip invalid wanted progress, continue scanning')
+                    continue
                 if cu == total:
                     # 该任务已完成，一般是悬赏任务，邀请人没有做导致的
                     continue
+                if getattr(self, '_completed_coop_icons', None):
+                    icon = self._wanted_icon(img, xywh)
+                    if icon is not None and any(
+                            cv2.matchTemplate(icon, prev[5:-5, 5:-5], cv2.TM_CCOEFF_NORMED).max() >= 0.93
+                            for prev in self._completed_coop_icons):
+                        continue
                 logger.info(f'find wq {res.ocr_text} @ {xywh}')
                 return cu, re, total, xywh
             # 例如：1414 66 1212
