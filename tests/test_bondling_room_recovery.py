@@ -11,7 +11,7 @@ class RoomRecoveryTest(unittest.TestCase):
                   click_methods={'touch':'normal'}, click_adb='adb')
         def shot(): Timer.clock += 1
         fake=NS(device=device,screenshot=shot,is_in_room=lambda *_:True,
-                appear=lambda *a,**k: True, I_FIRE='fire', I_BACK_YELLOW='back', I_GI_SURE='sure',
+                appear=lambda *a,**k: True, I_FIRE='fire', I_BACK_YELLOW='back', I_GI_SURE='sure', I_ROOM_EXIT_PROMPT='prompt',
                 _cooperation_should_stop=lambda:False,
                 _use_bondling_adb_screenshots=lambda:calls.append('fresh'),
                 click=lambda rule:calls.append((rule,device.click_methods['touch'])))
@@ -30,6 +30,13 @@ class RoomRecoveryTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             load('_bondling_room_action',{'Timer':Timer,'RuleClick':lambda **kw:kw})(fake,'exit')
         self.assertEqual(len([c for c in calls if isinstance(c,tuple)]),4)
+    def test_exit_prompt_after_adb_refresh(self):
+        fake,calls=self.fake()
+        fake.appear=lambda rule,**k: rule==('prompt' if calls and calls[-1]=='fresh' else 'back')
+        fake.is_in_room=lambda *_:len(calls)<5
+        self.assertTrue(load('_bondling_room_action',{'Timer':Timer,'RuleClick':lambda **kw:kw})(fake,'exit'))
+        self.assertEqual(calls[-1][0]['name'],'bondling_exit_confirm')
+
     def test_room_disappearance_needs_two_frames(self):
         fake,calls=self.fake();fake.is_in_room=lambda *_:False
         self.assertTrue(load('_bondling_room_action',{'Timer':Timer,'RuleClick':lambda **kw:kw})(fake,'fire'))

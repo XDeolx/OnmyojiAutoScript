@@ -234,7 +234,8 @@ class ScriptTask(GameUi, GeneralBattle, SwitchSoul, DuelAssets, SwitchOnmyoji):
             if self.appear_then_click(self.I_UI_BACK_RED, interval=1.2):  # 关闭段位上升页面
                 ret_timer.reset()
                 continue
-            if ret_timer.started() and ret_timer.reached():  # 兜底逻辑, 已经结算了但是还没有到斗技主界面
+            if ret_timer.started() and ret_timer.reached() and not (
+                    self.is_battle_win() or self.is_battle_lose()):  # 兜底逻辑, 已经结算了但是还没有到斗技主界面
                 self.goto_page(page_duel)
                 break
             if self.is_battle_win():

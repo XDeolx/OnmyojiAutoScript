@@ -651,6 +651,9 @@ class BaseTask(GlobalGameAssets, CostumeBase):
         appear = self.list_find(target, name=target.array[0], max_swipe=max_swipe)
         if isinstance(appear, tuple) and interval:
             x, y = appear
+            if (x, y) == (0, 0):
+                self.interval_timer[target.name].reset()
+                return False
             self.device.click(x, y)
             self.interval_timer[target.name].reset()
             return True

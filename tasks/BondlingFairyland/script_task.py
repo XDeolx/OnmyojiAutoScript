@@ -12,6 +12,7 @@ from datetime import datetime
 from datetime import timedelta, time
 from module.atom.ocr import RuleOcr
 from module.atom.click import RuleClick
+from module.atom.image import RuleImage
 from module.base.timer import Timer
 from module.exception import TaskEnd, GameStuckError, GamePageUnknownError, ScriptError
 from module.logger import logger
@@ -152,19 +153,26 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
     def exit_room(self):
         return self._bondling_room_action('exit')
 
+    I_ROOM_EXIT_PROMPT = RuleImage((510, 296, 260, 39), (498, 284, 284, 63),
+                                   "Template matching", 0.88, "./tasks/BondlingFairyland/exit_prompt.png")
+
     def _bondling_room_action(self, action):
         timeout = Timer(25).start()
         interval = Timer(3)
         attempts = 0
         absent = 0
+        refreshed = False
+        confirms = 0
         while not timeout.reached():
             self.screenshot()
-            if action == 'exit' and self.appear(self.I_GI_SURE):
-                if not interval.started() or interval.reached():
-                    if attempts >= 4:
+            if action == 'exit' and (self.appear(self.I_ROOM_EXIT_PROMPT) or self.appear(self.I_GI_SURE)):
+                absent = 0
+                if not confirms or interval.reached():
+                    if confirms >= 3:
                         break
-                    self.click(self.I_GI_SURE)
-                    attempts += 1
+                    roi = (710, 425, 90, 30)
+                    self.click(RuleClick(roi_front=roi, roi_back=roi, name='bondling_exit_confirm'))
+                    confirms += 1
                     interval.reset()
                 continue
             if not self.is_in_room(False):
@@ -177,9 +185,13 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
                 continue
             if attempts >= 4:
                 break
-            if attempts == 3:
+            if attempts == 3 and not refreshed:
+                refreshed = True
                 self._use_bondling_adb_screenshots()
                 self.screenshot()
+                timeout.reset()
+                if action == 'exit' and (self.appear(self.I_ROOM_EXIT_PROMPT) or self.appear(self.I_GI_SURE)):
+                    continue
                 if not self.is_in_room(False):
                     continue
             if action == 'fire':
@@ -614,8 +626,11 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, GeneralBattle, SwitchSoul, 
                 logger.info('BondlingFairyland time limit out')
                 break
 
-            if self.check_then_accept():
-                continue
+            if self.appear_accept():
+                accepted = self.check_then_accept()
+                self.device.stuck_record_add('BATTLE_STATUS_S')
+                if accepted:
+                    continue
 
             if self.is_in_room(False):
                 logger.info("契灵：已经在组队房间中")

@@ -529,6 +529,10 @@ class ChessHandOperationsMixin:
                 f'operation={operation_name}'
             )
             return False
+        action = f'CHESS_EQUIP_SOUL_{operation_name}_SET_{set_index}'
+        if list(getattr(self.device, 'click_record', ())).count(action) >= 4:
+            logger.warning('Repeated equipment drag without progress, skip this target')
+            return False
         target = self._soul_target_position(set_index)
         logger.debug(
             f'Equip Chess soul-type card {operation_name} to set '

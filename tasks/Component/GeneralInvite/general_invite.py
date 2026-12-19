@@ -685,8 +685,12 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         if not self.appear_accept():
             return False
         logger.info('Click accept')
+        accept_timeout = Timer(15).start()
         while True:
             self.screenshot()
+            if accept_timeout.reached():
+                logger.warning('Invitation did not enter room, return to caller')
+                return False
             if self.is_in_room():
                 return True
             # 被秒开

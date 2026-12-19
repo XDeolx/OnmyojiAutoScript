@@ -72,6 +72,17 @@ class Control(Minitouch, Adb, Scrcpy, Window):
             self.config.script.device.control_method,
             self.click_adb
         )
+        if control_check and control_name in {
+            'SAFE_RANDOM_CLICK', 'GB_PREPARE_HIGHLIGHT', 'BATTLE_HAND',
+            'UTILIZE_UTILIZE_ZONES_GROUP', 'UTILIZE_UTILIZE_FRIEND_GROUP',
+        }:
+            recent = list(getattr(self, 'click_record', ()))[-4:]
+            if recent == [control_name] * 4:
+                self._retry_frame_count = 3
+                if getattr(self, '_retry_frame_ready', False):
+                    method = self.click_adb
+                    logger.info('Retry confirmed control via ADB: %s', control_name)
+        self._retry_frame_ready = False
         start = time.perf_counter()
         method(x, y)
         elapsed = time.perf_counter() - start

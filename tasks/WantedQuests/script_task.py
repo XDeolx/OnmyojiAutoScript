@@ -443,6 +443,17 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
         wq_config = GeneralBattleConfig(lock_team_enable=True)
         self.run_general_battle(config=wq_config, exit_matcher=self.I_WQC_FIRE)
 
+    I_SECRET_DIALOG_WAVE = RuleImage((525, 548, 227, 66), (519, 542, 239, 78),
+                                     "Template matching", 0.82, "./tasks/WantedQuests/secret_dialog_wave.png")
+
+    def _finish_secret_dialog(self):
+        for _ in range(8):
+            self.screenshot()
+            if not self.appear(self.I_SECRET_DIALOG_WAVE):
+                return
+            self.click(self.C_SECRET_CHAT)
+            sleep(1)
+
     def secret(self, goto, num=1):
         self.ui_click(goto, self.I_WQSE_FIRE)
         for i in range(num):
@@ -457,6 +468,7 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
                 self.screenshot()
                 if self.get_current_page() in [page_battle_prepare, page_battle]:
                     self.run_general_battle(self.battle_config, exit_matcher=any_of(self.I_UI_BACK_RED, self.I_WQSE_SPECIAL_FIRE))
+                    self._finish_secret_dialog()
                     break
                 if self.appear_then_click(self.I_WQSE_FIRE, interval=1):
                     continue

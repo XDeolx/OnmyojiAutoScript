@@ -71,6 +71,11 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
                 self.config.script.device.screenshot_method,
                 self.screenshot_adb  # 第二个参数默认的是screenshot_adb
             )
+            self._retry_frame_ready = False
+            if getattr(self, '_retry_frame_count', 0) > 0:
+                self._retry_frame_count -= 1
+                method = self.screenshot_adb
+                self._retry_frame_ready = True
             self.image = method()
             frame_info = get_image_client().register_frame(self.image, self.config.config_name)
             self.image_frame_id = frame_info["frame_id"]

@@ -464,6 +464,7 @@ class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
         if not remain_seconds:
             logger.info(f'No remain seconds, exit cheering, cd_text[{cd_text}]')
             return
+        misses = 0
         cheering_timer = Timer(remain_seconds).start()
         logger.info(f"start cheering, remain seconds:{remain_seconds}s")
         while not cheering_timer.reached():
@@ -478,7 +479,11 @@ class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
             if self.list_appear_click(self.L_GOTO_CHEERING, interval=3, max_swipe=3):
                 continue
             # 没有找到前往(全军覆没or没人上)则随机点击其他位置关闭弹窗
-            self.click(pages.random_click(), interval=5)
+            if self.click(pages.random_click(), interval=5):
+                misses += 1
+                if misses >= 3:
+                    logger.info('No cheering target available, stop searching')
+                    return
         else:
             logger.warning('Enter battle to cheer failed')
             return
