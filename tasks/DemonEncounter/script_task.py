@@ -15,7 +15,7 @@ from module.base.timer import Timer
 from tasks.Component.SwitchSoul.switch_soul import SwitchSoul
 from tasks.DemonEncounter.config import BossType, DemonEncounter, convert_to_general_battle_config
 from tasks.DemonEncounter.page import page_rwt
-from tasks.GameUi.default_pages import page_main
+from tasks.GameUi.default_pages import page_main, page_demon_encounter
 from tasks.GameUi.game_ui import GameUi
 from tasks.GameUi.page import page_shikigami_records
 from tasks.DemonEncounter.assets import DemonEncounterAssets
@@ -68,50 +68,52 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
             return
         logger.error(f'Unknown switch soul conf: group[{group}], team[{team}]')
 
+    def _find_boss(self):
+        locator = self.I_DE_BOSS_BEST if self.best_demon_enable else self.I_DE_BOSS
+        for attempt in range(3):
+            if attempt == 2:
+                logger.warning('Boss location unresponsive, reopen encounter map')
+                self.goto_page(page_demon_encounter, skip_first_screenshot=False)
+                self.goto_page(page_rwt, skip_first_screenshot=False)
+            located = False
+            taps = 0
+            deadline = time.monotonic() + 25
+            next_tap = 0
+            while True:
+                self.screenshot()
+                if self.appear(self.I_BOSS_FIRE) or self.appear(self.I_BEST_BOSS_FIRE):
+                    return
+                now = time.monotonic()
+                if now >= deadline:
+                    break
+                if self.appear(self.I_JADE_50):
+                    self.ui_click_until_smt_disappear(self.I_DE_FIND, self.I_JADE_50, interval=1)
+                    continue
+                if not located:
+                    if self.appear(locator):
+                        self.click(locator)
+                        logger.info('Locate encounter boss, attempt %d/3', attempt + 1)
+                        located = True
+                        next_tap = time.monotonic() + 2
+                    continue
+                if now < next_tap:
+                    continue
+                if taps >= 3:
+                    break
+                if self.appear(self.I_DE_LOCATION):
+                    self.click(self.C_DM_BOSS_CLICK)
+                    taps += 1
+                    next_tap = time.monotonic() + 5
+        logger.warning('Boss dialog unavailable after map recovery, reschedule encounter')
+        self.set_next_run(task='DemonEncounter', success=False, finish=True, server=False)
+        raise TaskEnd('DemonEncounter')
+
     def execute_boss(self):
         """
         打boss
         :return:
         """
         logger.hr('Start boss battle', 1)
-
-        def find_boss():
-            find_btn_clicked = False
-            timer_find_boss = Timer(10 * 60)
-            timer_find_boss.start()
-            while 1:
-                self.screenshot()
-                if self.appear(self.I_BOSS_FIRE) or self.appear(self.I_BEST_BOSS_FIRE):
-                    break
-                if timer_find_boss.reached():
-                    logger.warning('find boss timeout')
-                    self.set_next_run(task='DemonEncounter', success=False, finish=True, server=False)
-                    raise TaskEnd('DemonEncounter')
-                if self.appear(self.I_JADE_50):
-                    # 没找到boss但地图中央出现宝箱，导致点击宝箱出现50勾玉购买界面
-                    self.ui_click_until_smt_disappear(self.I_DE_FIND, self.I_JADE_50, interval=1)
-                    continue
-                if (find_btn_clicked and self.appear(self.I_DE_LOCATION)
-                        and self.click(self.C_DM_BOSS_CLICK, interval=5)):
-                    # Map movement may swallow the first click. Keep retrying
-                    # until a challenge dialog is actually detected.
-                    continue
-                if self.best_demon_enable:
-                    self.device.click_record_clear()
-                    if self.appear(self.I_DE_BOSS_BEST) and (not find_btn_clicked):
-                        self.device.click_record_remove(self.I_DE_BOSS_BEST)
-                        if self.click(self.I_DE_BOSS_BEST, interval=4):
-                            logger.info("Finding best boss...")
-                            find_btn_clicked = True
-                        continue
-                else:
-                    if self.appear(self.I_DE_BOSS) and (not find_btn_clicked):
-                        self.device.click_record_remove(self.I_DE_BOSS)
-                        if self.click(self.I_DE_BOSS, interval=4):
-                            logger.info("Finding normal boss...")
-                            find_btn_clicked = True
-                        continue
-            return True
 
         def enter_boss():
             logger.info('trying to enter boss...')
@@ -157,8 +159,7 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
         while True:
             if fail_count >= 5:
                 return
-            if not find_boss():
-                continue
+            self._find_boss()
             if enter_boss():
                 break
             fail_count += 1
