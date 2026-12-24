@@ -3,6 +3,7 @@
 # github https://github.com/runhey
 import time
 from time import sleep
+from copy import copy
 
 from enum import Enum
 from cached_property import cached_property
@@ -15,7 +16,7 @@ from module.base.timer import Timer
 from tasks.Component.SwitchSoul.switch_soul import SwitchSoul
 from tasks.DemonEncounter.config import BossType, DemonEncounter, convert_to_general_battle_config
 from tasks.DemonEncounter.page import page_rwt
-from tasks.GameUi.default_pages import page_main, page_demon_encounter
+from tasks.GameUi.default_pages import page_main
 from tasks.GameUi.game_ui import GameUi
 from tasks.GameUi.page import page_shikigami_records
 from tasks.DemonEncounter.assets import DemonEncounterAssets
@@ -68,13 +69,29 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
             return
         logger.error(f'Unknown switch soul conf: group[{group}], team[{team}]')
 
+    def _reopen_encounter_map(self):
+        self.screenshot()
+        if self.appear(self.I_CHECK_DEMON_ENCOUNTER):
+            if not self.appear(self.I_UI_BACK_YELLOW):
+                return False
+            self.click(self.I_UI_BACK_YELLOW)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            self.screenshot()
+            if self.appear(self.I_CHECK_TOWN) or self.appear(self.I_CHECK_DEMON_ENCOUNTER_2):
+                self.goto_page(page_rwt, skip_first_screenshot=False)
+                return True
+        return False
+
     def _find_boss(self):
-        locator = self.I_DE_BOSS_BEST if self.best_demon_enable else self.I_DE_BOSS
+        locator = copy(self.I_DE_BOSS_BEST if self.best_demon_enable else self.I_DE_BOSS)
+        x, y, w, h = locator.roi_back
+        locator.roi_back = (x - 5, y - 5, w + 10, h + 10)
         for attempt in range(3):
             if attempt == 2:
                 logger.warning('Boss location unresponsive, reopen encounter map')
-                self.goto_page(page_demon_encounter, skip_first_screenshot=False)
-                self.goto_page(page_rwt, skip_first_screenshot=False)
+                if not self._reopen_encounter_map():
+                    break
             located = False
             taps = 0
             deadline = time.monotonic() + 25
