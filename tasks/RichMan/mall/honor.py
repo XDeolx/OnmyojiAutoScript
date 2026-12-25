@@ -21,7 +21,9 @@ class Honor(Special):
         if not con.enable:
             logger.info('Honor is not enable')
             return
-        self._enter_honor()
+        if not self._enter_honor():
+            logger.warning('Mall honor tab not confirmed, skip purchases')
+            return
         
         # 向下滑找到购买的物品
         mystery_bought, black_bought = False, False

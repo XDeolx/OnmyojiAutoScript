@@ -19,7 +19,9 @@ class FriendshipPoints(Special):
         if not con.enable:
             logger.info('Friendship points is not enable')
             return
-        self._enter_friendship()
+        if not self._enter_friendship():
+            logger.warning('Mall friendship tab not confirmed, skip purchases')
+            return
 
         # 购买
         if con.white_daruma:

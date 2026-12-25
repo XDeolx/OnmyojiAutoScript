@@ -19,7 +19,9 @@ class Charisma(FriendshipPoints):
         if not con.enable:
             logger.info('Charisma is not enable')
             return
-        self._enter_charisma()
+        if not self._enter_charisma():
+            logger.warning('Mall charisma tab not confirmed, skip purchases')
+            return
 
         # 开始
         # 黑色碎片

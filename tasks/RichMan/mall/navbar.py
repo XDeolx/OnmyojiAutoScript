@@ -8,6 +8,7 @@ from module.atom.click import RuleClick
 from module.atom.image import RuleImage
 from module.base.timer import Timer
 from module.logger import logger
+from module.exception import TaskEnd
 
 from tasks.GameUi.page import page_main, page_guild, page_mall
 from tasks.GameUi.game_ui import GameUi
@@ -53,30 +54,45 @@ class MallNavbar(GameUi, RichManAssets):
         :return:
         """
         self._enter_sundry()
-        pos = self.list_find(self.L_RM_NAVBAR, name='special', max_swipe=3)
-        return self.click_and_check(pos, 'RM_NAVBAR_SPECIAL', self.I_SIDE_CHECK_SPECIAL)
+        return self.click_and_check('special', 'RM_NAVBAR_SPECIAL', self.I_SIDE_CHECK_SPECIAL)
 
-    def click_and_check(self, pos, control_name, check_rule: RuleImage) -> bool:
-        """
-        点击并检查
-        :param pos: 点击位置
-        :param control_name: 控件名称
-        :param check_rule: 检查规则
-        :return: 是否点击并检查成功
-        """
-        if not pos:
+    def _mall_tap(self, pos, name, adb=False):
+        device = self.device
+        if not adb:
+            device.click(*pos, control_name=name)
+            return
+        key = device.config.script.device.control_method
+        previous = device.click_methods[key]
+        try:
+            device.click_methods[key] = device.click_adb
+            device.click(*pos, control_name=name)
+        finally:
+            device.click_methods[key] = previous
+
+    def click_and_check(self, target, control_name, check_rule: RuleImage) -> bool:
+        self.screenshot()
+        if self.appear(check_rule):
+            return True
+        if not self.list_find(self.L_RM_NAVBAR, name=target, max_swipe=3):
             return False
-        interval_timer = Timer(1.2)
-        max_click_cnt = 5
-        while max_click_cnt >= 0:
+        for attempt in range(3):
+            # Tab positions shift as the previous section expands or collapses.
+            if attempt == 2:
+                self.device._retry_frame_count = 2
             self.screenshot()
             if self.appear(check_rule):
                 return True
-            if not interval_timer.started() or interval_timer.reached():
-                self.device.click(x=pos[0], y=pos[1], control_name=control_name)
-                max_click_cnt -= 1
-                interval_timer.reset()
-        return False
+            pos = self.L_RM_NAVBAR.image_appear(
+                self.device.image, name=target, frame_id=self.device.image_frame_id)
+            if pos:
+                if isinstance(target, str):
+                    x, y, w, h = self.L_RM_NAVBAR._target.roi_front
+                    area = (x + w // 4, y + h // 4, w // 2, h // 2)
+                    pos = RuleClick(roi_front=area, roi_back=area, name=control_name).coord()
+                self._mall_tap(pos, control_name, attempt == 2)
+            time.sleep(1.3)
+        self.screenshot()
+        return self.appear(check_rule)
 
     def _enter_honor(self) -> bool:
         """
@@ -85,8 +101,7 @@ class MallNavbar(GameUi, RichManAssets):
         """
         self._enter_sundry()
         img_names = ['honor', 'duel']
-        pos = self.list_find(self.L_RM_NAVBAR, name=img_names, max_swipe=3)
-        return self.click_and_check(pos, 'RM_NAVBAR_HONOR', self.I_SIDE_CHECK_HONOR)
+        return self.click_and_check(img_names, 'RM_NAVBAR_HONOR', self.I_SIDE_CHECK_HONOR)
 
     def _enter_friendship(self):
         """
@@ -94,8 +109,7 @@ class MallNavbar(GameUi, RichManAssets):
         :return:
         """
         self._enter_sundry()
-        pos = self.list_find(self.L_RM_NAVBAR, name='friendship', max_swipe=3)
-        return self.click_and_check(pos, 'RM_NAVBAR_FRIENDSHIP', self.I_SIDE_CHECK_FRIENDS)
+        return self.click_and_check('friendship', 'RM_NAVBAR_FRIENDSHIP', self.I_SIDE_CHECK_FRIENDS)
 
     def _enter_medal(self):
         """
@@ -103,8 +117,7 @@ class MallNavbar(GameUi, RichManAssets):
         :return:
         """
         self._enter_sundry()
-        pos = self.list_find(self.L_RM_NAVBAR, name='medal', max_swipe=3)
-        return self.click_and_check(pos, 'RM_NAVBAR_MEDAL', self.I_SIDE_CHECK_MEDAL)
+        return self.click_and_check('medal', 'RM_NAVBAR_MEDAL', self.I_SIDE_CHECK_MEDAL)
 
     def _enter_charisma(self):
         """
@@ -112,8 +125,7 @@ class MallNavbar(GameUi, RichManAssets):
         :return:
         """
         self._enter_sundry()
-        pos = self.list_find(self.L_RM_NAVBAR, name='charm', max_swipe=3)
-        return self.click_and_check(pos, 'RM_NAVBAR_CHARM', self.I_SIDE_CHECK_CHARISMA)
+        return self.click_and_check('charm', 'RM_NAVBAR_CHARM', self.I_SIDE_CHECK_CHARISMA)
 
     def back_mall(self):
         """
@@ -126,15 +138,23 @@ class MallNavbar(GameUi, RichManAssets):
             self.I_MALL_SCCALES_CHECK,
             self.I_MALL_BONDLINGS_CHECK,
         )
-        while True:
+        for attempt in range(5):
+            if attempt == 2:
+                self.device._retry_frame_count = 3
             self.screenshot()
             if self.confirm_page(page_main):
-                logger.info('Mall already returned to main page')
                 return
-            if not any(self.appear(rule) for rule in shop_pages):
-                if self.match_page_once(page_mall):
-                    return
-            self.appear_then_click(self.I_UI_BACK_YELLOW, interval=1)
+            if not any(self.appear(rule) for rule in shop_pages) and self.match_page_once(page_mall):
+                return
+            if attempt == 4:
+                break
+            if self.appear(self.I_UI_BACK_YELLOW):
+                self._mall_tap(self.I_UI_BACK_YELLOW.coord(), self.I_UI_BACK_YELLOW.name,
+                               attempt >= 2)
+            time.sleep(1.5)
+        logger.warning('Mall exit not confirmed, stop retrying and reschedule RichMan')
+        self.set_next_run(task='RichMan', success=False, finish=True, server=False)
+        raise TaskEnd('RichMan')
 
     def mall_resource(self, index: int) -> int:
         """

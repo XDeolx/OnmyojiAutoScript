@@ -21,7 +21,9 @@ class Medal(FriendshipPoints):
         if not con.enable:
             logger.info('Medal is not enable')
             return
-        self._enter_medal()
+        if not self._enter_medal():
+            logger.warning('Mall medal tab not confirmed, skip purchases')
+            return
 
         # 黑蛋
         if con.black_daruma:
