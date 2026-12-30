@@ -2,6 +2,8 @@
 # @author runhey
 # github https://github.com/runhey
 
+from copy import copy
+
 from module.atom.image import RuleImage
 from module.logger import logger
 
@@ -36,19 +38,19 @@ main_costume_model = {
     } for i in range(1, 18)
 }
 
-theme_costume_model = {
-    ThemeType.COSTUME_THEME_1: {
-        'I_MAIN_SCROLL_CLOSE': 'I_MAIN_SCROLL_CLOSE_1',
-        'I_MAIN_GOTO_SHIKIGAMI_RECORDS': 'I_MAIN_GOTO_SHIKIGAMI_RECORDS_1',
-        'I_MAIN_GOTO_ONMYODO': 'I_MAIN_GOTO_ONMYODO_1',
-        'I_MAIN_GOTO_FRIENDS': 'I_MAIN_GOTO_FRIENDS_1',
-        'I_MAIN_GOTO_DAILY': 'I_MAIN_GOTO_DAILY_1',
-        'I_MAIN_GOTO_MALL': 'I_MAIN_GOTO_MALL_1',
-        'I_MAIN_GOTO_GUILD': 'I_MAIN_GOTO_GUILD_1',
-        'I_MAIN_GOTO_TEAM': 'I_MAIN_GOTO_TEAM_1',
-        'I_MAIN_GOTO_COLLECTION': 'I_MAIN_GOTO_COLLECTION_1',
-        'I_MAIN_GOTO_TRAVEL': 'I_MAIN_GOTO_TRAVEL_1',
-    },
+# 新语明宵主题的底栏图标，避开庭院背景及活动角标。
+theme1_icons = {
+    'I_MAIN_GOTO_STORAGE': (329, 611, 54, 46),
+    'I_MAIN_GOTO_TEAM': (447, 613, 42, 42),
+    'I_MAIN_GOTO_MALL': (668, 619, 53, 39),
+    'I_MAIN_GOTO_ONMYODO': (1005, 612, 54, 44),
+    'I_MAIN_GOTO_SHIKIGAMI_RECORDS': (1107, 614, 60, 43),
+    'I_MAIN_GOTO_GUILD': (552, 609, 55, 46),
+    'I_MAIN_GOTO_FRIENDS': (885, 620, 59, 39),
+    'I_MAIN_GOTO_DAILY': (777, 657, 60, 24),
+    'I_MAIN_GOTO_COLLECTION': (105, 608, 42, 46),
+    'I_MAIN_GOTO_TRAVEL': (215, 610, 51, 45),
+    'I_MAIN_SCROLL_CLOSE': (1188, 624, 44, 42),
 }
 
 # 战斗主题（使用循环处理常规情况 + 特例处理）
@@ -121,7 +123,9 @@ class CostumeBase:
             return
         # setattr(self, asset_before, asset_after)
         asset_before_object: RuleImage = getattr(self, asset_before)
-        asset_before_object.roi_front = asset_after.roi_front
+        if asset_before_object.file != asset_after.file:
+            asset_before_object._image = None
+        asset_before_object.roi_front = list(asset_after.roi_front)
         if rp_roi_back:
             asset_before_object.roi_back = asset_after.roi_back
         asset_before_object.threshold = asset_after.threshold
@@ -138,13 +142,29 @@ class CostumeBase:
                 continue
             self.replace_img(key, assert_value)
 
+    _default_theme_icons = {}
+
     def check_costume_theme(self, theme_type: ThemeType):
         if theme_type == ThemeType.COSTUME_THEME_DEFAULT:
+            for key, rule in self._default_theme_icons.items():
+                self.replace_img(key, rule)
+            self.__dict__.pop('I_MAIN_GOTO_STORAGE', None)
             return
         logger.info(f'Switch courtyard theme {theme_type}')
-        costume_assets = CostumeAssets()
-        for key, value in theme_costume_model[theme_type].items():
-            self.replace_img(key, getattr(costume_assets, value))
+        if theme_type == ThemeType.COSTUME_THEME_1:
+            for key, roi in theme1_icons.items():
+                x, y, w, h = roi
+                rule = RuleImage(
+                    roi, (x - 22, y - 16, w + 44, h + 32), 'Template matching', 0.8,
+                    f'./tasks/Component/Costume/theme1/theme1_v2_{key[2:].lower()}.png')
+                if key == 'I_MAIN_GOTO_STORAGE':
+                    # 纳物库暂时没有独立页面导航，仅提供识别。
+                    self.I_MAIN_GOTO_STORAGE = rule
+                else:
+                    if key not in self._default_theme_icons and hasattr(self, key):
+                        self._default_theme_icons[key] = copy(getattr(self, key))
+                    self.replace_img(key, rule)
+            return
 
     def check_costume_battle(self, battle_type: BattleType):
         if battle_type == BattleType.COSTUME_BATTLE_DEFAULT:
